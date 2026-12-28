@@ -3165,15 +3165,29 @@
 
       const tasaEfectiva = (rBase / 100) * fCarga * fNox;
       const cAdblue = (1 / rendD) * tasaEfectiva;
-      const d = pctD !== null ? evaluarDieselCore({ cap: capD, rend: rendD, pct: pctD, kmBase, reserva: reservaD }) : null;
+      let d = pctD !== null ? evaluarDieselCore({ cap: capD, rend: rendD, pct: pctD, kmBase, reserva: reservaD }) : null;
       const dNomComp = pctD !== null ? evaluarDieselCore({ cap: capNomD, rend: rendD, pct: pctD, kmBase, reserva: RESERVA_LITROS }) : null;
       const capRealParaComp = (capNomD * cfgReal.factorPct) / 100;
       const dRealComp = pctD !== null ? evaluarDieselCore({ cap: capRealParaComp, rend: rendD, pct: pctD, kmBase, reserva: 0 }) : null;
-      const a = pctA !== null ? evaluarAdblueCore({ cap: capA, rendDiesel: rendD, rBasePct: rBase, fCarga, fNox, pct: pctA, kmBase }) : null;
+      let a = pctA !== null ? evaluarAdblueCore({ cap: capA, rendDiesel: rendD, rBasePct: rBase, fCarga, fNox, pct: pctA, kmBase }) : null;
 
       actualizarUIModoRealScania();
       actualizarTablaComparativaScania({ cfgReal, rendD, pctD, kmBase, dNom: dNomComp, dReal: dRealComp });
       if (typeof actualizarPanelOdometro === 'function') actualizarPanelOdometro();
+
+      // Sincronizar tarjeta derecha cuando Odómetro está proyectando (+ ruta pendiente)
+      const sOdoProy = (typeof calcularEstadoOdometro === 'function' && odometroPanelVisible && odometroModoRuta === 'proyeccion')
+        ? calcularEstadoOdometro()
+        : null;
+      const usaOdoRealCard = Boolean(sOdoProy && sOdoProy.valido && sOdoProy.tieneRuta && sOdoProy.usaProyReal && sOdoProy.evalAutDReal);
+      const usaOdoSimCard = Boolean(sOdoProy && sOdoProy.valido && sOdoProy.tieneRuta && sOdoProy.modoNivel === 'simulado' && sOdoProy.usaBloque2ComoSalida && sOdoProy.evalAutD);
+      const rendReqEfectivo = usaOdoRealCard ? sOdoProy.rendRealKmL : rendD;
+      if (usaOdoRealCard) {
+        d = sOdoProy.evalAutDReal;
+      } else if (usaOdoSimCard) {
+        d = sOdoProy.evalAutD;
+        if (sOdoProy.evalAutA) a = sOdoProy.evalAutA;
+      }
 
       const u = obtenerUnidadActiva();
       const pillConj = document.getElementById('pillConjuntoUnidad');
@@ -3478,10 +3492,14 @@
         return;
       }
 
-      if (lblD) lblD.textContent = '⛽ Autorizar Diésel';
-      if (lblA) lblA.textContent = '💧 Autorizar AdBlue';
+      if (lblD) {
+        lblD.textContent = usaOdoRealCard
+          ? ('⛽ Diésel (Real ' + rendReqEfectivo.toFixed(2).replace('.', ',') + ')')
+          : (usaOdoSimCard ? '⛽ Diésel (Sim. rest.)' : '⛽ Autorizar Diésel');
+      }
+      if (lblA) lblA.textContent = usaOdoSimCard && a ? '💧 AdBlue (Sim. rest.)' : '💧 Autorizar AdBlue';
 
-      document.getElementById('tblConjReqDiesel').textContent = (kmBase / rendD).toFixed(1) + ' L';
+      document.getElementById('tblConjReqDiesel').textContent = (kmBase / rendReqEfectivo).toFixed(1) + ' L' + (usaOdoRealCard ? ' (real)' : '');
       document.getElementById('tblConjReqAdblue').textContent = (kmBase * cAdblue).toFixed(1) + ' L';
 
       if (d) {
@@ -3651,9 +3669,23 @@
       const destinoTxt = obtenerNombreDestinoActual();
       const genTag = generacionScrActiva !== 'GENERICO' ? ' · Gen. ' + generacionScrActiva : '';
 
-      const d = pctD !== null ? evaluarDieselCore({ cap: capD, rend: rendD, pct: pctD, kmBase, reserva: cfgReal.reservaEfectiva }) : null;
+      const sOdoWa = (typeof calcularEstadoOdometro === 'function' && odometroPanelVisible && odometroModoRuta === 'proyeccion')
+        ? calcularEstadoOdometro()
+        : null;
+      const usaOdoRealWa = Boolean(sOdoWa && sOdoWa.valido && sOdoWa.tieneRuta && sOdoWa.usaProyReal && sOdoWa.evalAutDReal);
+      const usaOdoSimWa = Boolean(sOdoWa && sOdoWa.valido && sOdoWa.tieneRuta && sOdoWa.modoNivel === 'simulado' && sOdoWa.usaBloque2ComoSalida && sOdoWa.evalAutD);
+      const d = usaOdoRealWa
+        ? sOdoWa.evalAutDReal
+        : (usaOdoSimWa
+            ? sOdoWa.evalAutD
+            : (pctD !== null ? evaluarDieselCore({ cap: capD, rend: rendD, pct: pctD, kmBase, reserva: cfgReal.reservaEfectiva }) : null));
       const dNom = pctD !== null ? evaluarDieselCore({ cap: capNomD, rend: rendD, pct: pctD, kmBase, reserva: RESERVA_LITROS }) : null;
-      const a = pctA !== null ? evaluarAdblueCore({ cap: capA, rendDiesel: rendD, rBasePct: rBase, fCarga, fNox, pct: pctA, kmBase }) : null;
+      const a = (usaOdoSimWa && sOdoWa.evalAutA)
+        ? sOdoWa.evalAutA
+        : (pctA !== null ? evaluarAdblueCore({ cap: capA, rendDiesel: rendD, rBasePct: rBase, fCarga, fNox, pct: pctA, kmBase }) : null);
+      const rendWaEtiqueta = usaOdoRealWa
+        ? (sOdoWa.rendRealKmL.toFixed(2) + ' km/L real odóm. | teór. ' + rendD)
+        : (rendD + ' km/L');
       const autReal = typeof leerAutRealInputs === 'function' ? leerAutRealInputs() : { diesel: null, adblue: null, obs: '' };
       const tieneAutRealD = d && autReal.diesel !== null;
       const tieneAutRealA = a && autReal.adblue !== null;
@@ -3687,7 +3719,7 @@
           }
         }
         bloques.push(
-          '⛽ *DIÉSEL' + (esSimWa ? ' (INICIO SIM.)' : '') + ':* ' + pctD + '% (' + d.litrosActuales.toFixed(1) + ' / ' + capInfoWa + ' | ' + rendD + ' km/L)\n' +
+          '⛽ *DIÉSEL' + (esSimWa ? ' (INICIO SIM.)' : '') + ':* ' + pctD + '% (' + d.litrosActuales.toFixed(1) + ' / ' + capInfoWa + ' | ' + rendWaEtiqueta + ')\n' +
           '➜ Estado: ' + d.badgeText + '\n' +
           lineaAutD + lineaRealWa
         );
@@ -3796,8 +3828,9 @@
       const destinoValue = (selectDestino && selectDestino.value && !kmBaseTxt.includes('(Manual)')) ? selectDestino.value : '';
       const marcaModelo = ((u.marca || 'SCANIA') + ' ' + (u.modelo || '') + (u.ano ? ' (' + u.ano + ')' : '')).trim();
 
-      const d = pctD !== null ? evaluarDieselCore({ cap: cfgReal.capEfectiva, rend: rendD, pct: pctD, kmBase, reserva: cfgReal.reservaEfectiva }) : null;
-      const a = pctA !== null ? evaluarAdblueCore({ cap: capA, rendDiesel: rendD, rBasePct: rBase, fCarga, fNox, pct: pctA, kmBase }) : null;
+      const evAut = obtenerEvaluacionActualParaAut();
+      const d = evAut.d;
+      const a = evAut.a;
       const badgeText = document.getElementById('badgeEstadoConjunto').textContent.trim();
 
       const rutaMultiSnap = (modoTrayecto === 'multi' && typeof exportarEstadoRutaMulti === 'function')
@@ -5071,19 +5104,33 @@ lineaD + lineaA +
       const pctD = leerPctOpcional(document.getElementById('inputConjuntoPctDiesel'));
       const pctA = leerPctOpcional(document.getElementById('inputConjuntoPctAdblue'));
       const kmBase = parseFloat(inputKmBase ? inputKmBase.value : '0') || 0;
-      const d = pctD !== null ? evaluarDieselCore({ cap: cfgReal.capEfectiva, rend: rendD, pct: pctD, kmBase, reserva: cfgReal.reservaEfectiva }) : null;
-      const a = pctA !== null ? evaluarAdblueCore({ cap: capA, rendDiesel: rendD, rBasePct: rBase, fCarga, fNox, pct: pctA, kmBase }) : null;
-      return { d, a, capNomD, capD: cfgReal.capEfectiva, cfgReal, kmBase };
+      const sOdo = (typeof calcularEstadoOdometro === 'function' && odometroPanelVisible && odometroModoRuta === 'proyeccion')
+        ? calcularEstadoOdometro()
+        : null;
+      const usaOdoReal = Boolean(sOdo && sOdo.valido && sOdo.tieneRuta && sOdo.usaProyReal && sOdo.evalAutDReal);
+      const usaOdoSim = Boolean(sOdo && sOdo.valido && sOdo.tieneRuta && sOdo.modoNivel === 'simulado' && sOdo.usaBloque2ComoSalida && sOdo.evalAutD);
+      const d = usaOdoReal
+        ? sOdo.evalAutDReal
+        : (usaOdoSim
+            ? sOdo.evalAutD
+            : (pctD !== null ? evaluarDieselCore({ cap: cfgReal.capEfectiva, rend: rendD, pct: pctD, kmBase, reserva: cfgReal.reservaEfectiva }) : null));
+      const a = (usaOdoSim && sOdo.evalAutA)
+        ? sOdo.evalAutA
+        : (pctA !== null ? evaluarAdblueCore({ cap: capA, rendDiesel: rendD, rBasePct: rBase, fCarga, fNox, pct: pctA, kmBase }) : null);
+      return { d, a, capNomD, capD: cfgReal.capEfectiva, cfgReal, kmBase, rendD: usaOdoReal ? sOdo.rendRealKmL : rendD, sOdo };
     }
 
     function copiarSugeridoAAutReal() {
-      const { d, a } = obtenerEvaluacionActualParaAut();
+      const { d, a, rendD, sOdo } = obtenerEvaluacionActualParaAut();
       const iD = document.getElementById('inputAutRealDiesel');
       const iA = document.getElementById('inputAutRealAdblue');
       if (d && iD) iD.value = String(d.excedeCapacidad ? d.litrosFaltantesTotal : d.litrosAutorizar);
       if (a && iA) iA.value = String(a.excedeCapacidad ? a.litrosFaltantesTotal : a.litrosAutorizar);
       actualizarCajaAutReal();
-      mostrarToast('📋 Litros sugeridos copiados para editar autorización real.', 'info');
+      const notaBase = (sOdo && sOdo.usaProyReal)
+        ? (' (base rend. real ' + rendD.toFixed(2).replace('.', ',') + ' km/L)')
+        : '';
+      mostrarToast('📋 Litros sugeridos copiados' + notaBase + ' para editar autorización real.', 'info');
     }
 
     function limpiarAutReal(refrescar = true) {
@@ -5261,6 +5308,12 @@ lineaD + lineaA +
     const TCT_REF_KM_SCANIA = 2650;
     let odometroPanelVisible = false;
     let odometroModoRuta = 'proyeccion'; // 'proyeccion' (+ ruta pendiente) | 'avance' (ruta total)
+    let odometroBaseProy = 'real'; // 'real' (usa rend. real odómetro si es confiable) | 'teorico' (usa rend. nominal Bloque 1)
+
+    function setBaseProyeccionOdometro(base) {
+      odometroBaseProy = base === 'teorico' ? 'teorico' : 'real';
+      recalcularConjunto();
+    }
 
     function actualizarBotonesModoRutaOdo() {
       const bProy = document.getElementById('btnOdoModoProyeccion');
@@ -5459,6 +5512,18 @@ lineaD + lineaA +
       const evalAutD = (tieneRuta && pctDParaProy !== null)
         ? evaluarDieselCore({ cap: capD, rend: rendD, pct: pctDParaProy, kmBase: kmPlanificados, reserva: cfgReal.reservaEfectiva })
         : null;
+      const rendRealConfiable = kmRecorridos >= 50 && rendRealKmL !== null && rendRealKmL >= 0.8 && rendRealKmL <= 12;
+      const evalAutDReal = (tieneRuta && tieneTableroD && rendRealKmL !== null && rendRealKmL >= 0.8 && rendRealKmL <= 12)
+        ? evaluarDieselCore({ cap: capD, rend: rendRealKmL, pct: pctDTablero, kmBase: kmPlanificados, reserva: cfgReal.reservaEfectiva })
+        : null;
+      const evalAutDTeoFallback = (tieneRuta && !esSimulado && pctDInput === null)
+        ? evaluarDieselCore({ cap: capD, rend: rendD, pct: pctRestanteSimDClamped, kmBase: kmPlanificados, reserva: cfgReal.reservaEfectiva })
+        : null;
+      const hayDesvioRendSignificativo = Boolean(evalAutDReal && Math.abs(rendRealKmL - rendD) >= 0.15);
+      const usaProyReal = Boolean(!esSimulado && odometroModoRuta === 'proyeccion' && odometroBaseProy === 'real' && rendRealConfiable && evalAutDReal && hayDesvioRendSignificativo);
+      const dieselProyFaltaEfectivoL = usaProyReal ? evalAutDReal.litrosRequeridos : dieselPlanificadoL;
+      const dieselTotalProyEfectivoL = usaProyReal ? (consumoRealL + dieselProyFaltaEfectivoL) : dieselTotalProyectadoL;
+      const evalAutDEfectivo = usaProyReal ? evalAutDReal : (evalAutD || evalAutDTeoFallback);
       const evalAutA = (tieneRuta && pctAParaProy !== null)
         ? evaluarAdblueCore({ cap: capA, rendDiesel: rendD, rBasePct: rBase, fCarga, fNox, pct: pctAParaProy, kmBase: kmPlanificados })
         : null;
@@ -5515,7 +5580,15 @@ lineaD + lineaA +
         dieselTotalProyectadoL,
         adblueTotalProyectadoL,
         dieselRutaPendRealL,
+        rendRealConfiable,
+        hayDesvioRendSignificativo,
+        usaProyReal,
+        dieselProyFaltaEfectivoL,
+        dieselTotalProyEfectivoL,
         evalAutD,
+        evalAutDReal,
+        evalAutDTeoFallback,
+        evalAutDEfectivo,
         evalAutA,
         kmRefTct,
         kmParaTct2650,
@@ -5726,27 +5799,58 @@ lineaD + lineaA +
           const elAuA = document.getElementById('odoProyAutAdblue');
           if (elKf) elKf.textContent = s.odoProyectadoFinal.toLocaleString('es-CL') + ' km';
           if (elKs) elKs.textContent = 'Total: ' + s.totalKmProyectado.toLocaleString('es-CL') + ' km';
-          if (elDt) elDt.textContent = s.dieselTotalProyectadoL.toFixed(1).replace('.', ',') + ' L';
-          if (elDs) elDs.textContent = 'Ya ' + s.dieselEstimadoL.toFixed(0) + ' + Falta ' + s.dieselPlanificadoL.toFixed(0) + ' L';
+          if (elDt) elDt.textContent = s.dieselTotalProyEfectivoL.toFixed(1).replace('.', ',') + ' L';
+          if (elDs) {
+            elDs.textContent = s.usaProyReal
+              ? ('Ya ' + s.consumoRealL.toFixed(0) + ' + Falta ' + s.dieselProyFaltaEfectivoL.toFixed(0) + ' L (real)')
+              : ('Ya ' + s.dieselEstimadoL.toFixed(0) + ' + Falta ' + s.dieselPlanificadoL.toFixed(0) + ' L');
+          }
           if (elAt) elAt.textContent = s.adblueTotalProyectadoL.toFixed(1).replace('.', ',') + ' L';
           if (elAs) elAs.textContent = 'Ya ' + s.adblueEstimadoL.toFixed(0) + ' + Falta ' + s.adbluePlanificadoL.toFixed(0) + ' L';
           if (elAuD) {
-            if (s.evalAutD) {
-              elAuD.textContent = s.evalAutD.sugerenciaTxt;
-              elAuD.className = 'text-xs sm:text-sm font-black font-mono ' + (s.evalAutD.status === 'VERDE' ? 'text-emerald-400' : (s.evalAutD.status === 'AMARILLO' ? 'text-amber-300' : 'text-rose-400'));
+            if (s.evalAutDEfectivo) {
+              elAuD.textContent = s.evalAutDEfectivo.sugerenciaTxt;
+              elAuD.className = 'text-xs sm:text-sm font-black font-mono ' + (s.evalAutDEfectivo.status === 'VERDE' ? 'text-emerald-400' : (s.evalAutDEfectivo.status === 'AMARILLO' ? 'text-amber-300' : 'text-rose-400'));
             } else {
               elAuD.textContent = 'Pend. %';
               elAuD.className = 'text-xs sm:text-sm font-black font-mono text-slate-400';
             }
           }
           if (elAuA) {
-            elAuA.textContent = s.evalAutA ? ('SCR: ' + s.evalAutA.sugerenciaTxt) : 'SCR: sin %';
+            const scrTxt = s.evalAutA ? ('SCR: ' + s.evalAutA.sugerenciaTxt) : 'SCR: sin %';
+            if (s.usaProyReal) {
+              elAuA.textContent = 'Real ' + s.rendRealKmL.toFixed(2).replace('.', ',') + ' km/L · ' + scrTxt;
+            } else if (!s.tieneTableroD && s.evalAutDTeoFallback) {
+              elAuA.textContent = 'Est. s/' + s.pctSalida + '% · ' + scrTxt;
+            } else {
+              elAuA.textContent = scrTxt;
+            }
           }
         }
         if (notaProy) {
           if (s.modoNivel === 'simulado' && s.usaBloque2ComoSalida) {
             const pSimTxt = s.saldoTeoricoL < 0 ? '0%' : ('~' + Math.round(s.pctRestanteSimDClamped) + '%');
             notaProy.innerHTML = '🧪 <strong>Proyección simulada:</strong> la autorización en ruta se calcula partiendo desde el nivel restante estimado (<strong>' + pSimTxt + ' Diésel</strong> tras ' + s.kmRecorridos.toLocaleString('es-CL') + ' km).';
+            notaProy.classList.remove('hidden');
+          } else if (s.usaProyReal && s.evalAutDReal && s.evalAutD) {
+            const autRealVal = s.evalAutDReal.excedeCapacidad ? s.evalAutDReal.litrosFaltantesTotal : s.evalAutDReal.litrosAutorizar;
+            const autTeoVal = s.evalAutD.excedeCapacidad ? s.evalAutD.litrosFaltantesTotal : s.evalAutD.litrosAutorizar;
+            const difPend = s.dieselRutaPendRealL - s.dieselPlanificadoL;
+            const sg = difPend >= 0 ? '+' : '';
+            notaProy.innerHTML = '<div class="flex flex-wrap items-center justify-between gap-2"><span>📊 <strong>Base rend. real (' + s.rendRealKmL.toFixed(2).replace('.', ',') + ' km/L):</strong> ruta pendiente ~<strong>' + s.dieselRutaPendRealL.toFixed(1).replace('.', ',') + ' L</strong> (' + sg + Math.round(difPend) + ' L vs teór.) → sugiere autorizar <strong>' + autRealVal + ' L</strong> (vs <strong>' + autTeoVal + ' L</strong> teór.).</span>' +
+              '<button type="button" onclick="setBaseProyeccionOdometro(\'teorico\')" class="shrink-0 text-[10px] font-bold bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-600 px-2 py-0.5 rounded-md cursor-pointer whitespace-nowrap">Ver teórico (' + s.rendD.toFixed(2).replace('.', ',') + ')</button></div>';
+            notaProy.classList.remove('hidden');
+          } else if (s.modoNivel === 'actual' && s.rendRealConfiable && s.evalAutDReal && s.evalAutD && s.hayDesvioRendSignificativo && odometroBaseProy === 'teorico') {
+            const autRealVal = s.evalAutDReal.excedeCapacidad ? s.evalAutDReal.litrosFaltantesTotal : s.evalAutDReal.litrosAutorizar;
+            const autTeoVal = s.evalAutD.excedeCapacidad ? s.evalAutD.litrosFaltantesTotal : s.evalAutD.litrosAutorizar;
+            notaProy.innerHTML = '<div class="flex flex-wrap items-center justify-between gap-2"><span>ℹ️ Mostrando base teórica (<strong>' + s.rendD.toFixed(2).replace('.', ',') + ' km/L</strong> → ' + autTeoVal + ' L). A rend. real (<strong>' + s.rendRealKmL.toFixed(2).replace('.', ',') + ' km/L</strong>) sugiere <strong>' + autRealVal + ' L</strong>.</span>' +
+              '<button type="button" onclick="setBaseProyeccionOdometro(\'real\')" class="shrink-0 text-[10px] font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 trc-solid-dark px-2 py-0.5 rounded-md cursor-pointer whitespace-nowrap">Usar rend. real</button></div>';
+            notaProy.classList.remove('hidden');
+          } else if (s.modoNivel === 'actual' && !s.tieneTableroD && s.evalAutDTeoFallback) {
+            notaProy.innerHTML = 'ℹ️ <strong>Estimado con % salida (' + s.pctSalida + '%):</strong> sin lectura de tablero en Bloque 2, se proyecta desde ~' + Math.round(s.pctRestanteSimDClamped) + '% teórico. Ingresa el % actual en Bloque 2 para ajustar al rendimiento real.';
+            notaProy.classList.remove('hidden');
+          } else if (s.modoNivel === 'actual' && s.evalAutDReal && !s.rendRealConfiable && s.kmRecorridos > 0 && s.hayDesvioRendSignificativo) {
+            notaProy.innerHTML = '⚠️ <strong>Muestra corta (' + s.kmRecorridos + ' km):</strong> el rendimiento calculado (' + s.rendRealKmL.toFixed(2).replace('.', ',') + ' km/L) puede variar por escalones del sensor; se mantiene base teórica (' + s.rendD.toFixed(2).replace('.', ',') + ' km/L).';
             notaProy.classList.remove('hidden');
           } else if (s.dieselRutaPendRealL !== null && s.rendRealKmL !== null && Math.abs(s.rendRealKmL - s.rendD) >= 0.15) {
             const difPend = s.dieselRutaPendRealL - s.dieselPlanificadoL;
@@ -5917,14 +6021,21 @@ lineaD + lineaA +
       }
       if (s.tieneRuta && s.modoRuta === 'proyeccion') {
         lineas.push('• *Proyección (+ ruta pendiente):* +' + Math.round(s.kmPlanificados).toLocaleString('es-CL') + ' km → Odóm. final *' + s.odoProyectadoFinal.toLocaleString('es-CL') + ' km* (Total: *' + s.totalKmProyectado.toLocaleString('es-CL') + ' km*)');
-        lineas.push('• *Total proy. viaje:* ' + s.dieselTotalProyectadoL.toFixed(1).replace('.', ',') + ' L Diésel (ya ' + s.dieselEstimadoL.toFixed(1).replace('.', ',') + ' + falta ' + s.dieselPlanificadoL.toFixed(1).replace('.', ',') + ') · ' + s.adblueTotalProyectadoL.toFixed(1).replace('.', ',') + ' L AdBlue');
+        if (s.usaProyReal) {
+          lineas.push('• *Total proy. viaje (rend. real ' + s.rendRealKmL.toFixed(2).replace('.', ',') + ' km/L):* ' + s.dieselTotalProyEfectivoL.toFixed(1).replace('.', ',') + ' L Diésel (ya ' + s.consumoRealL.toFixed(1).replace('.', ',') + ' + falta ' + s.dieselProyFaltaEfectivoL.toFixed(1).replace('.', ',') + ') · ' + s.adblueTotalProyectadoL.toFixed(1).replace('.', ',') + ' L AdBlue');
+        } else {
+          lineas.push('• *Total proy. viaje:* ' + s.dieselTotalProyectadoL.toFixed(1).replace('.', ',') + ' L Diésel (ya ' + s.dieselEstimadoL.toFixed(1).replace('.', ',') + ' + falta ' + s.dieselPlanificadoL.toFixed(1).replace('.', ',') + ') · ' + s.adblueTotalProyectadoL.toFixed(1).replace('.', ',') + ' L AdBlue');
+        }
         const autOdo = typeof leerAutRealInputs === 'function' ? leerAutRealInputs() : { diesel: null, adblue: null, obs: '' };
         if (autOdo.diesel !== null || autOdo.adblue !== null) {
-          const pD = autOdo.diesel !== null ? ('*' + Math.round(autOdo.diesel) + ' L* Diésel [Autorizado]') : (s.evalAutD ? ('*' + s.evalAutD.sugerenciaTxt + '* Diésel') : '');
+          const pD = autOdo.diesel !== null ? ('*' + Math.round(autOdo.diesel) + ' L* Diésel [Autorizado]') : (s.evalAutDEfectivo ? ('*' + s.evalAutDEfectivo.sugerenciaTxt + '* Diésel') : '');
           const pA = autOdo.adblue !== null ? ('*' + Math.round(autOdo.adblue) + ' L* AdBlue [Autorizado]') : (s.evalAutA ? ('*' + s.evalAutA.sugerenciaTxt + '* AdBlue') : '');
           lineas.push('• *Autorizar en ruta:* ' + [pD, pA].filter(Boolean).join(' · ') + (autOdo.obs ? (' (' + autOdo.obs + ')') : ''));
-        } else if (s.evalAutD) {
-          lineas.push('• *Autorizar en ruta:* *' + s.evalAutD.sugerenciaTxt + '* Diésel' + (s.evalAutA ? (' · *' + s.evalAutA.sugerenciaTxt + '* AdBlue') : ''));
+        } else if (s.evalAutDEfectivo) {
+          const tagReal = s.usaProyReal
+            ? (' [Real ' + s.rendRealKmL.toFixed(2).replace('.', ',') + ' km/L' + (s.evalAutD ? (' · Teór: ' + s.evalAutD.sugerenciaTxt) : '') + ']')
+            : '';
+          lineas.push('• *Autorizar en ruta:* *' + s.evalAutDEfectivo.sugerenciaTxt + '* Diésel' + tagReal + (s.evalAutA ? (' · *' + s.evalAutA.sugerenciaTxt + '* AdBlue') : ''));
         }
       } else if (s.tieneRuta) {
         lineas.push('• *Avance ruta:* ' + Math.round(s.pctAvanceRuta) + '% (' + (s.superaRuta ? ('+' + Math.round(s.kmRecorridos - s.kmPlanificados) + ' km sobre ruta') : ('faltan ' + s.kmRestantesRuta.toLocaleString('es-CL') + ' km')) + ')');
